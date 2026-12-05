@@ -3,7 +3,7 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
-import { Prisma, PrismaClientKnownRequestError } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/prisma.service';
 
 type Entry = {
@@ -72,7 +72,7 @@ export class TimetableService {
         const created = await this.prisma.timetable.create({ data: { userId, entries: entries as unknown as Prisma.InputJsonValue } });
         return { entries: created.entries, revision: created.revision, updatedAt: created.updatedAt };
       } catch (error) {
-        if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002')
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
           throw new ConflictException('시간표가 다른 기기에서 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
         throw error;
       }
