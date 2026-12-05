@@ -42,7 +42,7 @@ object TimetableStore {
   TimetableAlarms.reschedule(context)
  }
  fun clear(context: Context) {
-  context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+  context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("entries", "[]").commit()
   TimetableAlarms.reschedule(context)
  }
 }
@@ -180,7 +180,7 @@ fun renderTimetable(activity: MainActivity, root: LinearLayout, dp: (Int) -> Int
   root.addView(row, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
  }
  val guidance = TextView(activity).apply {
-  text = "ⓘ 시간표를 오래 유지하는 방법\\n\\n• 70~80%만 실천해도 성공이에요.\\n• 휴식도 정식 일정으로 포함하세요.\\n• 못 지킨 계획은 무조건 다음 날로 넘기지 마세요.\\n• 실제 소요 시간을 기록하고 시간표를 조정하세요.\\n• 시간표 작성 자체에 너무 오래 쓰지 마세요."
+  text = "ⓘ 시간표를 오래 유지하는 방법\n\n• 70~80%만 실천해도 성공이에요.\n• 휴식도 정식 일정으로 포함하세요.\n• 못 지킨 계획은 무조건 다음 날로 넘기지 마세요.\n• 실제 소요 시간을 기록하고 시간표를 조정하세요.\n• 시간표 작성 자체에 너무 오래 쓰지 마세요."
   textSize = 13f
   setTextColor(Color.parseColor("#57534e"))
   setPadding(dp(14), dp(20), dp(14), dp(20))
