@@ -92,6 +92,7 @@ class TodoRepository internal constructor(
  suspend fun login(email: String, password: String) = withContext(Dispatchers.IO) { mutex.withLock {
   val base = API_BASE_URL
   val tokens = loginTokens(base, email, password)
+  appContext?.let { TimetableStore.clear(it) }
   store.write(JSONObject().put("baseUrl", base).put("email", email.trim()).put("accessToken", tokens.getString("accessToken")).put("refreshToken", tokens.getString("refreshToken")))
  } }
  suspend fun reauthenticate(password: String) = withContext(Dispatchers.IO) { mutex.withLock {
@@ -153,10 +154,16 @@ class TodoRepository internal constructor(
    store.write(state); permanent
   }
  } }
+ suspend fun getTimetableEntries(): org.json.JSONArray = withContext(Dispatchers.IO) { mutex.withLock {
+  val state = store.read()
+  if (state.optString("refreshToken").isEmpty()) return@withLock org.json.JSONArray()
+  val result = authenticated(state, "/timetable")
+  result.optJSONArray("entries") ?: org.json.JSONArray()
+ } }
  suspend fun logout() = withContext(Dispatchers.IO) { mutex.withLock {
   val state = store.read(); require(!state.has("pending")) { "대기 중인 변경을 처리한 후 로그아웃해 주세요." }
   if (state.optString("refreshToken").isNotEmpty()) request(state.getString("baseUrl"), "/auth/mobile/logout", JSONObject().put("refreshToken", state.getString("refreshToken")))
-  checks.clear(state); store.write(JSONObject())
+  checks.clear(state); store.write(JSONObject()); appContext?.let { TimetableStore.clear(it) }
  } }
 }
 
