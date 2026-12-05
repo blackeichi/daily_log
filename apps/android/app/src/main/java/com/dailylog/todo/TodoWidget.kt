@@ -64,7 +64,7 @@ class TodoWidget : GlanceAppWidget() {
   val accent = ColorProvider(Color(0xFF0F766E))
   val current = state.entries.firstOrNull { state.minute in it.start until it.end }
   val upcoming = upcomingEntries(state.entries, state.minute)
-  val chartSize = if (compact) 64.dp else if (expanded) 120.dp else 100.dp
+  val chartSize = if (compact) 64.dp else if (expanded) 112.dp else 100.dp
   Column(GlanceModifier.fillMaxSize().background(Color(0xFFF5F5F4)).cornerRadius(20.dp).padding(if (compact) 8.dp else 12.dp)) {
    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text("오늘의 시간표", GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()),
@@ -109,7 +109,7 @@ class TodoWidget : GlanceAppWidget() {
      Text("예정된 일정", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = muted), maxLines = 1)
      val limit = if (LocalSize.current.height >= 340.dp) 4 else 2
      for (next in upcoming.take(limit)) {
-      Row(GlanceModifier.fillMaxWidth().height(32.dp).clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
+      Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
        Box(GlanceModifier.size(9.dp).cornerRadius(5.dp).background(Color(next.entry.colorInt)))
        Spacer(GlanceModifier.width(8.dp))
        Text((if (next.tomorrow) "내일 " else "") + minuteLabel(next.entry.start), style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
