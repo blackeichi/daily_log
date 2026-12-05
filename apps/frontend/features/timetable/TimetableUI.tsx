@@ -5,8 +5,11 @@ import { apiClient } from "@/lib/api/client";
 
 type Entry = { id: string; title: string; start: string; end: string; color: string; notify: boolean };
 type Snapshot = { entries: Entry[]; revision: number; updatedAt: string | null };
-const COLORS = ["#64748b", "#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#f97316", "#2dd4bf", "#818cf8"];
-const toMinute = (time: string) => { const [h, m] = time.split(":").map(Number); return h * 60 + m; };
+const COLORS = ["#64748b", "#f59e0b", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#f97316", "#2dd4bf", "#818cf8"] as const;
+const toMinute = (time: string): number => {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) && time !== "24:00") return Number.NaN;
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+};
 const formatMinutes = (min: number) => `${Math.floor(min / 60)}시간 ${min % 60}분`;
 const EMPTY: Snapshot = { entries: [], revision: 0, updatedAt: null };
 const uuid = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `time_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -40,7 +43,7 @@ export default function TimetableUI() {
   }, []);
   const entries = useMemo(() => [...draft].sort((a,b) => toMinute(a.start) - toMinute(b.start)), [draft]);
   const segments = useMemo(() => {
-    let result: { start: number; end: number; color: string; title: string }[] = [];
+    const result: { start: number; end: number; color: string; title: string }[] = [];
     let cursor = 0;
     for (const e of entries) {
       const start = toMinute(e.start), end = toMinute(e.end);
