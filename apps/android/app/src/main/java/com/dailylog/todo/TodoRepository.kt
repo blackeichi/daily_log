@@ -154,11 +154,12 @@ class TodoRepository internal constructor(
    store.write(state); permanent
   }
  } }
- suspend fun getTimetableEntries(): org.json.JSONArray = withContext(Dispatchers.IO) { mutex.withLock {
+ suspend fun syncTimetable(context: Context) = withContext(Dispatchers.IO) { mutex.withLock {
   val state = store.read()
-  if (state.optString("refreshToken").isEmpty()) return@withLock org.json.JSONArray()
+  if (state.optString("refreshToken").isEmpty()) { TimetableStore.clear(context); return@withLock }
   val result = authenticated(state, "/timetable")
-  result.optJSONArray("entries") ?: org.json.JSONArray()
+  val entries = result.optJSONArray("entries") ?: throw IOException("시간표 응답이 올바르지 않습니다.")
+  TimetableStore.save(context, entries)
  } }
  suspend fun logout() = withContext(Dispatchers.IO) { mutex.withLock {
   val state = store.read(); require(!state.has("pending")) { "대기 중인 변경을 처리한 후 로그아웃해 주세요." }
