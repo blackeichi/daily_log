@@ -129,7 +129,7 @@ class MainActivity : TaskActivity() {
    menu.add("홈 화면에 위젯 추가").setOnMenuItemClickListener {
     val manager = getSystemService(AppWidgetManager::class.java)
     if (manager.isRequestPinAppWidgetSupported) manager.requestPinAppWidget(ComponentName(this@MainActivity, TodoWidgetReceiver::class.java), null, null)
-    else Toast.makeText(this@MainActivity, "홈 화면을 길게 누르고 위젯에서 Daily Log Todo를 선택하세요.", Toast.LENGTH_LONG).show()
+    else Toast.makeText(this@MainActivity, "홈 화면을 길게 누르고 위젯에서 Daily Log 시간표를 선택하세요.", Toast.LENGTH_LONG).show()
     true
    }
    menu.add("로그아웃").setOnMenuItemClickListener {
