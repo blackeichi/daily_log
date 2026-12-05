@@ -13,6 +13,7 @@ import { RoutineModule } from './routine/routine.module';
 import { CustomLogger } from './common/logger.service';
 import { StocksModule } from './stocks/stocks.module';
 import { BudgetModule } from './budget/budget.module';
+import { TimetableModule } from './timetable/timetable.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { BudgetModule } from './budget/budget.module';
     RoutineModule,
     StocksModule,
     BudgetModule,
+    TimetableModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService, CustomLogger],
