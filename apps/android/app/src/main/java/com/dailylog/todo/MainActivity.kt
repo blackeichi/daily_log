@@ -78,46 +78,11 @@ class MainActivity : TaskActivity() {
    root.addView(label("홈 화면 위젯에서도 할 일을 확인하고 체크하세요.", 13f).apply { gravity = Gravity.CENTER; setTextColor(AppStyle.muted) })
    return
   }
-  val todos = TodoState.items(state).filter { it.optString("type") != "section" }
-  val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-  heading.addView(label("오늘 할 일", 26f).apply { setTypeface(null, Typeface.BOLD) }, LinearLayout.LayoutParams(0, -2, 1f))
-  heading.addView(label("${todos.count { it.optBoolean("isDone") }} / ${todos.size}", 14f).apply { setTextColor(AppStyle.muted); contentDescription = "전체 ${todos.size}개 중 ${todos.count { it.optBoolean("isDone") }}개 완료" })
-  root.addView(heading)
-  root.addView(label(java.text.SimpleDateFormat("M월 d일 EEEE", java.util.Locale.KOREA).format(java.util.Date()), 13f).apply { setPadding(0, 0, 0, dp(12)); setTextColor(AppStyle.muted) })
-  val status = if (state.has("pending") || state.optBoolean("blocked")) state.optString("status") else if (state.optLong("lastSync") > 0) "동기화됨 · " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.KOREA).format(java.util.Date(state.getLong("lastSync"))) else state.optString("status", "목록을 불러오는 중…")
-  root.addView(label("체크는 기기에 저장", 12f).apply { setTextColor(AppStyle.muted); setPadding(0, 0, 0, dp(4)) })
-  root.addView(label(status, 12f).apply { setTextColor(AppStyle.muted); setPadding(0, 0, 0, dp(12)) })
-  val pending = state.optJSONObject("pending")
-  if (pending != null) root.addView(label("동기화 대기 · ${when (pending.optString("action")) { "add" -> "할 일 추가"; "delete" -> "할 일 삭제"; else -> "할 일 수정" }}", 12f).apply { setTextIsSelectable(true) })
-  if (pending?.optString("action") == "delete" && !state.optBoolean("attempted")) root.addView(button("삭제 취소") { task { repo.undoDelete(); TodoWidget().updateAll(this@MainActivity) } })
-  if (state.optBoolean("blocked")) {
-   root.addView(label("서버 변경 또는 인증 문제로 동기화가 중단됐어요. 기기의 변경 내용을 확인한 뒤 서버 목록을 불러와 주세요.", 13f))
-   root.addView(button("서버 목록 다시 불러오기") {
-    AlertDialog.Builder(this).setTitle("기기의 대기 중 변경을 취소할까요?").setMessage("기기의 변경을 취소하고 서버 목록으로 바꿉니다. 필요한 내용은 먼저 복사해 두세요.")
-     .setNegativeButton("유지", null).setPositiveButton("불러오기") { _, _ -> task { repo.discardConflict(); TodoWidget().updateAll(this@MainActivity) } }.show()
-   })
-   root.addView(button("계정 다시 인증") {
-    val password = PasswordField(this).also { passwords.add(it) }
-    AlertDialog.Builder(this).setTitle("다시 로그인").setView(password).setNegativeButton("취소", null).setPositiveButton("로그인") { _, _ -> task { repo.reauthenticate(password.input.text.toString()); SyncWorker.enqueue(this@MainActivity) } }.show()
-   })
-  }
   val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(16)) }
-  actions.addView(button("+ 할 일 추가") { startActivity(Intent(this, QuickAddActivity::class.java)) }, LinearLayout.LayoutParams(0, dp(48), 1f))
-  actions.addView(AppStyle.iconButton(this, R.drawable.ic_refresh, "새로고침") { SyncWorker.enqueue(this) }.apply { background = AppStyle.surface(this@MainActivity) }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
-  actions.addView(AppStyle.iconButton(this, R.drawable.ic_reset_checks, "전체 체크 해제") { task {
-   repo.resetChecks(); val local = repo.read(); rendered = local.toString(); render(local); TodoWidget().updateAll(this@MainActivity)
-  } }.apply { background = AppStyle.surface(this@MainActivity) }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+  actions.addView(button("시간표 동기화") { SyncWorker.enqueue(this) }, LinearLayout.LayoutParams(-1, dp(48)))
   root.addView(actions)
-  root.addView(TodoListView(this, state,
-   onComplete = { item, done -> task {
-    if (item.has("_parentId")) repo.completeChild(item.getLong("id"), item.getLong("_parentId"), done)
-    else repo.change("complete", item.getLong("id"), done = done)
-    val local = repo.read(); rendered = local.toString(); render(local)
-    TodoWidget().updateAll(this@MainActivity)
-   } },
-   onDetails = { item, parentId -> showDetails(item, parentId) },
-   onDelete = { item -> task { repo.change("delete", item.getLong("id")); TodoWidget().updateAll(this@MainActivity); SyncWorker.enqueue(this@MainActivity, 8) } }
-  ))
+  renderTimetable(this, root, ::dp)
+
  }
  private fun saveEdit(item: JSONObject, parentId: Long, action: String, text: String = "", description: String = "") {
   task { repo.edit(item.getLong("id"), parentId, action, text, description); val local = repo.read(); rendered = local.toString(); render(local); TodoWidget().updateAll(this@MainActivity); SyncWorker.enqueue(this@MainActivity) }
