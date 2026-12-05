@@ -5,7 +5,10 @@ import androidx.glance.appwidget.updateAll
 import java.util.concurrent.TimeUnit
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
  override suspend fun doWork(): Result = try {
-  val complete = TodoRepository(applicationContext).sync(); TodoWidget().updateAll(applicationContext)
+  val repository = TodoRepository(applicationContext)
+  val complete = repository.sync()
+  if (complete) runCatching { repository.refreshTimetable(applicationContext) }
+  TodoWidget().updateAll(applicationContext)
   if (complete) Result.success() else Result.retry()
  } catch (_: Exception) { Result.retry() }
  companion object {
