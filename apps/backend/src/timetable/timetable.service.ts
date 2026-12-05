@@ -18,7 +18,7 @@ const COLORS = new Set([
   '#64748b', '#f59e0b', '#38bdf8', '#34d399', '#a78bfa',
   '#fb7185', '#f97316', '#2dd4bf', '#818cf8',
 ]);
-const MINUTE = /^([01]\\d|2[0-3]):[0-5]\\d$/;
+const MINUTE = /^([01]\d|2[0-3]):[0-5]\d$/;
 function minute(value: string) {
   const [h, m] = value.split(':').map(Number);
   return h * 60 + m;
