@@ -44,7 +44,7 @@ class MainActivity : TaskActivity() {
   super.onResume(); SyncWorker.enqueue(this)
   poll = scope.launch {
    while (isActive) {
-    try { val state = repo.read(); val timetable = TimetableStore.read(this@MainActivity).toString(); if (state.toString() != rendered || timetable != timetableRendered) { rendered = state.toString(); timetableRendered = timetable; render(state) } }
+    try { val state = repo.read(); val timetable = if (state.optString("refreshToken").isNotEmpty()) TimetableStore.read(this@MainActivity).toString() + (System.currentTimeMillis() / 60_000) else ""; if (state.toString() != rendered || timetable != timetableRendered) { rendered = state.toString(); timetableRendered = timetable; render(state) } }
     catch (e: Exception) { if (e is CancellationException) throw e; Toast.makeText(this@MainActivity, "저장소를 열 수 없습니다. 앱 설정에서 데이터를 초기화한 뒤 로그인해 주세요.", Toast.LENGTH_LONG).show(); break }
     delay(1000)
    }
@@ -71,7 +71,7 @@ class MainActivity : TaskActivity() {
   host.requestApplyInsets()
   scroll?.post { scroll?.scrollTo(0, previousY) }
   if (state.optString("refreshToken").isEmpty()) {
-   root.addView(label("기록하는 하루, 가벼워지는 할 일", 14f).apply { setTextColor(AppStyle.muted) })
+   root.addView(label("기록하는 하루, 나만의 시간표", 14f).apply { setTextColor(AppStyle.muted) })
    lateinit var panel: LoginPanel
    panel = LoginPanel(this) { email, password ->
     panel.busy(true)
@@ -83,12 +83,20 @@ class MainActivity : TaskActivity() {
    }
    passwords.add(panel.password)
    root.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(32); bottomMargin = dp(24) })
-   root.addView(label("홈 화면 위젯에서도 할 일을 확인하고 체크하세요.", 13f).apply { gravity = Gravity.CENTER; setTextColor(AppStyle.muted) })
+   root.addView(label("웹에서 만든 시간표를 확인하고 매일 시작 알림을 받아보세요.", 13f).apply { gravity = Gravity.CENTER; setTextColor(AppStyle.muted) })
    return
   }
   val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(16)) }
   actions.addView(button("시간표 동기화") { SyncWorker.enqueue(this) }, LinearLayout.LayoutParams(-1, dp(48)))
   root.addView(actions)
+  val alarm = getSystemService(android.app.AlarmManager::class.java)
+  if (android.os.Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
+   root.addView(label("정확한 알림 권한이 꺼져 있어 시작 알림이 늦어질 수 있어요.", 13f))
+   root.addView(button("정확한 알림 허용") { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + packageName))) })
+  }
+  if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+   root.addView(button("알림 권한 설정") { startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)) })
+  }
   renderTimetable(this, root, ::dp)
 
  }
