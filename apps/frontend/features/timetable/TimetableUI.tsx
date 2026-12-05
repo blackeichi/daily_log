@@ -60,7 +60,7 @@ export default function TimetableUI() {
     setDraft(old => editing ? old.map(e => e.id === editing ? item : e) : [...old, item]);
     setEditing(null); setForm({ title: "", start: "09:00", end: "10:00", color: COLORS[2], notify: true }); setError(""); setMessage("변경한 시간표를 서버에 저장해 주세요.");
   };
-  const beginEdit = (entry: Entry) => { setEditing(entry.id); setForm({ title: entry.title, start: entry.start, end: entry.end === "24:00" ? "23:59" : entry.end, color: entry.color, notify: entry.notify }); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const beginEdit = (entry: Entry) => { setEditing(entry.id); setForm({ title: entry.title, start: entry.start, end: entry.end, color: entry.color, notify: entry.notify }); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const save = async () => {
     setSaving(true); setError(""); setMessage("");
     try {
@@ -98,7 +98,7 @@ export default function TimetableUI() {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="sm:col-span-2 text-sm">업무 이름<input value={form.title} maxLength={80} onChange={e=>setForm(p=>({...p,title:e.target.value}))} placeholder="예: 아침 운동" className="mt-1 w-full rounded-lg border p-3" /></label>
               <label className="text-sm">시작<input type="time" value={form.start} onChange={e=>setForm(p=>({...p,start:e.target.value}))} className="mt-1 w-full rounded-lg border p-3" /></label>
-              <label className="text-sm">종료<input type="time" value={form.end} onChange={e=>setForm(p=>({...p,end:e.target.value}))} className="mt-1 w-full rounded-lg border p-3" /></label>
+              <label className="text-sm">종료<input type="time" value={form.end === "24:00" ? "23:59" : form.end} onChange={e=>setForm(p=>({...p,end:e.target.value}))} className="mt-1 w-full rounded-lg border p-3" /></label>
               <div className="sm:col-span-2"><p className="mb-2 text-sm">색상</p><div className="flex flex-wrap gap-2">{COLORS.map(color=><button key={color} type="button" aria-label={`색상 ${color}`} aria-pressed={form.color===color} onClick={()=>setForm(p=>({...p,color}))} className={`h-9 w-9 rounded-full border-4 ${form.color===color?"border-stone-700":"border-white"}`} style={{background:color}} />)}</div></div>
               <label className="sm:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={form.notify} onChange={e=>setForm(p=>({...p,notify:e.target.checked}))} />시작 시각에 매일 모바일 알림</label>
             </div>
