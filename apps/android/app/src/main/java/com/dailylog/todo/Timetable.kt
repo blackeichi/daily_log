@@ -38,6 +38,7 @@ object TimetableStore {
   JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("entries", "[]") ?: "[]")
  }.getOrDefault(JSONArray())
  fun save(context: Context, entries: JSONArray) {
+  if (read(context).toString() == entries.toString()) return
   check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("entries", entries.toString()).commit())
   TimetableAlarms.reschedule(context)
  }
@@ -49,8 +50,7 @@ object TimetableStore {
 
 /** Use the authenticated repository's existing refresh logic, not a second token store. */
 suspend fun TodoRepository.refreshTimetable(context: Context) {
- val entries = getTimetableEntries()
- TimetableStore.save(context.applicationContext, entries)
+ syncTimetable(context.applicationContext)
 }
 
 object TimetableAlarms {
@@ -65,13 +65,13 @@ object TimetableAlarms {
   val manager = context.getSystemService(NotificationManager::class.java)
   manager.createNotificationChannel(NotificationChannel(CHANNEL, "시간표 업무 시작", NotificationManager.IMPORTANCE_HIGH))
  }
- fun reschedule(context: Context) {
+ @Synchronized fun reschedule(context: Context, firedId: String? = null) {
   channel(context)
   val alarm = context.getSystemService(AlarmManager::class.java)
   // Cancel all previously registered IDs, including removed/disabled entries.
   val prefs = context.getSharedPreferences("daily_log_timetable_v1", Context.MODE_PRIVATE)
   val oldIds = prefs.getStringSet("alarm_ids", emptySet())?.toSet() ?: emptySet()
-  for (id in oldIds) pending(context, id, "", PendingIntent.FLAG_NO_CREATE)?.let { alarm.cancel(it); it.cancel() }
+  for (id in oldIds) if (firedId == null || id == firedId) pending(context, id, "", PendingIntent.FLAG_NO_CREATE)?.let { alarm.cancel(it); it.cancel() }
   val entries = TimetableStore.read(context)
   val ids = mutableSetOf<String>()
   for (i in 0 until entries.length()) {
@@ -80,17 +80,17 @@ object TimetableAlarms {
    val id = e.optString("id"); val start = e.optString("start"); val title = e.optString("title")
    if (id.isEmpty() || !Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(start)) continue
    ids.add(id)
+   if (firedId != null && id != firedId) continue
    val (hour, minute) = start.split(":").map { it.toInt() }
    val target = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
    }
    val pi = pending(context, id, title, PendingIntent.FLAG_UPDATE_CURRENT) ?: continue
-   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarm.canScheduleExactAlarms()) {
-    alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
-   } else {
-    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
-   }
+   try {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
+    else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
+   } catch (_: SecurityException) { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi) }
   }
   prefs.edit().putStringSet("alarm_ids", ids).apply()
  }
@@ -113,7 +113,7 @@ class TimetableAlarmReceiver : BroadcastReceiver() {
    if (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     context.getSystemService(NotificationManager::class.java).notify(id.hashCode(), notification)
   }
-  TimetableAlarms.reschedule(context)
+  TimetableAlarms.reschedule(context, id)
  }
 }
 class TimetableBootReceiver : BroadcastReceiver() {
@@ -152,6 +152,8 @@ class TimetableDial(context: Context, private val entries: JSONArray) : View(con
   paint.textSize = side * .04f; paint.color = Color.DKGRAY
   canvas.drawText("00", center, side * .028f, paint)
   canvas.drawText("12", center, side * .99f, paint)
+  canvas.drawText("06", side * .96f, center, paint)
+  canvas.drawText("18", side * .04f, center, paint)
  }
 }
 
@@ -161,7 +163,7 @@ fun renderTimetable(activity: MainActivity, root: LinearLayout, dp: (Int) -> Int
  root.addView(heading)
  val subtitle = TextView(activity).apply { text = "매일 반복되는 일정 · 시작 시간에 알림"; textSize = 13f; setTextColor(Color.GRAY); setPadding(0,dp(5),0,dp(12)) }
  root.addView(subtitle)
- val chart = TimetableDial(activity, entries)
+ val chart = TimetableDial(activity, entries).apply { contentDescription = "24시간 원형 시간표" }
  root.addView(chart, LinearLayout.LayoutParams(-1, dp(320)).apply { gravity = Gravity.CENTER_HORIZONTAL })
  if (entries.length() == 0) {
   root.addView(TextView(activity).apply { text = "등록된 시간표가 없어요. 웹의 시간표 메뉴에서 추가해 주세요."; textSize=15f; setPadding(0,dp(20),0,dp(20)) })
@@ -175,8 +177,8 @@ fun renderTimetable(activity: MainActivity, root: LinearLayout, dp: (Int) -> Int
   row.addView(View(activity).apply { setBackgroundColor(runCatching { Color.parseColor(e.optString("color")) }.getOrDefault(Color.GRAY)) }, LinearLayout.LayoutParams(dp(5),dp(45)).apply { rightMargin=dp(12) })
   val texts = LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
   texts.addView(TextView(activity).apply { text=e.optString("title"); textSize=16f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#292524")) })
-  texts.addView(TextView(activity).apply { text=e.optString("start")+"–"+e.optString("end")+(if (e.optBoolean("notify")) " · 알림 켜짐" else ""); textSize=12f; setTextColor(Color.GRAY })
-  row.addView(texts)
+  texts.addView(TextView(activity).apply { text=e.optString("start")+"–"+e.optString("end")+(if (e.optBoolean("notify")) " · 알림 켜짐" else ""); textSize=12f; setTextColor(Color.GRAY) })
+  row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
   root.addView(row, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
  }
  val guidance = TextView(activity).apply {
