@@ -110,7 +110,7 @@ class TodoWidget : GlanceAppWidget() {
      val limit = if (LocalSize.current.height >= 340.dp) 4 else 2
      for (next in upcoming.take(limit)) {
       Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
-       Box(GlanceModifier.size(9.dp).cornerRadius(5.dp).background(Color(next.entry.colorInt)))
+       Box(GlanceModifier.size(9.dp).cornerRadius(5.dp).background(Color(next.entry.colorInt))) {}
        Spacer(GlanceModifier.width(8.dp))
        Text((if (next.tomorrow) "내일 " else "") + minuteLabel(next.entry.start), style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
        Spacer(GlanceModifier.width(8.dp))
