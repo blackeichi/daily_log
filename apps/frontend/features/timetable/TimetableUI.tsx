@@ -115,6 +115,17 @@ export default function TimetableUI() {
               </li>)}</ol>}
             <div className="mt-6 flex items-center justify-between gap-3 border-t pt-5"><p className="text-xs text-stone-500">변경 사항은 서버에 저장해야 모바일 앱에 반영됩니다.</p><button onClick={()=>void save()} disabled={!dirty||saving} className="shrink-0 rounded-xl bg-stone-800 px-5 py-3 text-white disabled:opacity-40">{saving?"저장 중…":"시간표 저장"}</button></div>
           </section>
+          <section className="rounded-3xl border border-stone-200 bg-stone-50 p-5 sm:p-7" aria-labelledby="timetable-tips">
+            <h2 id="timetable-tips" className="flex items-center gap-2 text-lg font-semibold"><span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-full border border-stone-400 text-sm">?</span> 시간표를 오래 유지하는 방법</h2>
+            <p className="mt-2 text-sm text-stone-600">시간표는 하루를 통제하는 규칙이 아니라, 생활 패턴을 조정하는 도구예요.</p>
+            <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-stone-700">
+              <li><strong>70~80%만 실천해도 성공</strong>으로 생각하세요. 100% 준수를 목표로 스트레스받지 않아도 됩니다.</li>
+              <li><strong>휴식도 일정</strong>에 넣으세요. 비워둔 시간이 낭비는 아닙니다.</li>
+              <li>못 지킨 계획을 <strong>무조건 다음 날로 넘기지 마세요.</strong> 필요 여부부터 다시 판단하세요.</li>
+              <li><strong>실제 소요 시간</strong>을 간단히 메모하고, 다음 시간표의 길이를 조정하세요.</li>
+              <li>시간표를 만드는 데 <strong>너무 오래 쓰지 마세요.</strong> 간단히 작성하고 사용하면서 다듬으세요.</li>
+            </ul>
+          </section>
         </>
       )}
     </div>
