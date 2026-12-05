@@ -29,14 +29,22 @@ open class TaskActivity : Activity() {
 }
 class MainActivity : TaskActivity() {
  private var rendered = ""
+ private var timetableRendered = ""
  private var poll: Job? = null
  private var scroll: ScrollView? = null
- override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); SyncWorker.schedule(this) }
+ override fun onCreate(savedInstanceState: Bundle?) {
+  super.onCreate(savedInstanceState)
+  SyncWorker.schedule(this)
+  if (android.os.Build.VERSION.SDK_INT >= 33 &&
+      checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+   requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 103)
+  }
+ }
  override fun onResume() {
   super.onResume(); SyncWorker.enqueue(this)
   poll = scope.launch {
    while (isActive) {
-    try { val state = repo.read(); if (state.toString() != rendered) { rendered = state.toString(); render(state) } }
+    try { val state = repo.read(); val timetable = TimetableStore.read(this@MainActivity).toString(); if (state.toString() != rendered || timetable != timetableRendered) { rendered = state.toString(); timetableRendered = timetable; render(state) } }
     catch (e: Exception) { if (e is CancellationException) throw e; Toast.makeText(this@MainActivity, "저장소를 열 수 없습니다. 앱 설정에서 데이터를 초기화한 뒤 로그인해 주세요.", Toast.LENGTH_LONG).show(); break }
     delay(1000)
    }
