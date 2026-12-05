@@ -25,6 +25,7 @@ model User {
   goalCalorie   Int @default(1800)
   maximumCalorie Int @default(2400)
   mobileSessions MobileSession[]
+  timetable      Timetable?
   todos          Todo[]
   logs           Log[]
   calories       Calorie[]
@@ -161,4 +162,13 @@ model Calorie {
   isSuccess Boolean @default(true)
   @@unique([userId, date])
   @@index([userId, createdAt])
+}
+
+model Timetable {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries   Json     @default("[]")
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt
 }

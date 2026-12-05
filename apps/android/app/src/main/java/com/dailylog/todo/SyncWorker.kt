@@ -5,8 +5,11 @@ import androidx.glance.appwidget.updateAll
 import java.util.concurrent.TimeUnit
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
  override suspend fun doWork(): Result = try {
-  val complete = TodoRepository(applicationContext).sync(); TodoWidget().updateAll(applicationContext)
-  if (complete) Result.success() else Result.retry()
+  val repository = TodoRepository(applicationContext)
+  val timetableComplete = try { repository.syncTimetable(applicationContext); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+  val complete = repository.sync()
+  TodoWidget().updateAll(applicationContext)
+  if (complete && timetableComplete) Result.success() else Result.retry()
  } catch (_: Exception) { Result.retry() }
  companion object {
   fun enqueue(context: Context, delaySeconds: Long = 0) {
