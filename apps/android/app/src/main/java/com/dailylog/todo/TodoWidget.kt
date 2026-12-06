@@ -7,11 +7,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -25,6 +23,7 @@ import androidx.glance.text.*
 import androidx.glance.unit.ColorProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import org.json.JSONArray
 import java.util.Calendar
 import java.util.Locale
@@ -46,12 +45,14 @@ class TodoWidget : GlanceAppWidget() {
   val initial = snapshot()
   TimetableWidgetClock.schedule(context)
   provideContent {
-   var state by remember { mutableStateOf(initial) }
-   // Glance sessions are short-lived. Poll only while a session is alive;
-   // the separate boundary alarm also wakes an inactive widget without network access.
-   LaunchedEffect(Unit) {
-    while (true) { state = snapshot(); delay(10_000) }
+   // Collect immutable snapshots while the Glance session is active.
+   // A separate boundary alarm refreshes inactive widgets without network access.
+   val updates = remember {
+    flow<WidgetSnapshot> {
+     while (true) { emit(snapshot()); delay(10_000) }
+    }
    }
+   val state by updates.collectAsState(initial)
    Content(state)
   }
  }
