@@ -1,0 +1,39 @@
+package com.dailylog.todo
+
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
+
+class TimetableWidgetTest {
+ private val entries = widgetEntries(JSONArray("""[
+  {"title":"업무","start":"09:00","end":"12:00","color":"#38bdf8","notify":false},
+  {"title":"수면","start":"23:00","end":"24:00","color":"#64748b"},
+  {"title":"아침","start":"07:00","end":"08:00","color":"#34d399"},
+  {"title":"invalid","start":"09:99","end":"10:00"},
+  {"title":"invalid","start":"24:00","end":"24:00"}
+ ]"""))
+ private fun time(hour: Int, minute: Int) = Calendar.getInstance(TimeZone.getTimeZone("Asia/Seoul")).apply {
+  clear(); set(2026, Calendar.DECEMBER, 6, hour, minute, 0)
+ }
+ @Test fun sortsEntriesAndRejectsMalformedTimes() {
+  assertEquals(listOf("아침", "업무", "수면"), entries.map { it.title })
+  assertEquals("23:00–24:00", entries.last().range)
+  assertNull(parseWidgetMinute("09:99"))
+ }
+ @Test fun currentEntryAndUpcomingRespectExactBoundaries() {
+  assertEquals("업무", entries.firstOrNull { 540 in it.start until it.end }?.title)
+  assertNull(entries.firstOrNull { 720 in it.start until it.end })
+  assertEquals("수면", upcomingEntries(entries, 540).first().entry.title)
+  assertTrue(upcomingEntries(entries, 1380).first().tomorrow)
+  assertEquals("아침", upcomingEntries(entries, 1380).first().entry.title)
+ }
+ @Test fun boundaryRefreshIncludesSilentEntriesAndMidnight() {
+  assertEquals(time(9, 0).timeInMillis, nextWidgetBoundary(entries, time(8, 0)))
+  assertEquals(time(12, 0).timeInMillis, nextWidgetBoundary(entries, time(9, 0)))
+  val tomorrow = time(0, 0).apply { add(Calendar.DAY_OF_YEAR, 1) }
+  assertEquals(tomorrow.timeInMillis, nextWidgetBoundary(entries, time(23, 30)))
+  assertNull(nextWidgetBoundary(emptyList(), time(10, 0)))
+ }
+}

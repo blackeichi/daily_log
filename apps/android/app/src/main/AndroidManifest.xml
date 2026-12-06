@@ -10,9 +10,11 @@
   </activity>
   <activity android:name=".QuickAddActivity" android:exported="false" android:theme="@style/QuickAddTheme" android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
   <receiver android:name=".TimetableAlarmReceiver" android:exported="false" />
+  <receiver android:name=".TimetableWidgetClockReceiver" android:exported="false" />
   <receiver android:name=".TimetableBootReceiver" android:exported="false">
    <intent-filter>
     <action android:name="android.intent.action.BOOT_COMPLETED" />
+    <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
     <action android:name="android.intent.action.TIME_SET" />
     <action android:name="android.intent.action.TIMEZONE_CHANGED" />
     <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
