@@ -11,20 +11,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.*
 import androidx.glance.action.*
 import androidx.glance.appwidget.*
 import androidx.glance.appwidget.action.*
+import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.layout.*
 import androidx.glance.text.*
 import androidx.glance.unit.ColorProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.cos
@@ -32,25 +35,21 @@ import kotlin.math.sin
 
 // Keep the receiver component stable so existing home-screen widgets survive an APK upgrade.
 class TodoWidget : GlanceAppWidget() {
- override val sizeMode = SizeMode.Responsive(setOf(
-  DpSize(180.dp, 120.dp), DpSize(240.dp, 170.dp), DpSize(300.dp, 260.dp), DpSize(360.dp, 340.dp)
- ))
+ override val sizeMode = SizeMode.Exact
  override suspend fun provideGlance(context: Context, id: GlanceId) {
   val repository = TodoRepository(context)
-  suspend fun snapshot(): WidgetSnapshot {
-   val loggedIn = try { repository.read().optString("refreshToken").isNotEmpty() }
-    catch (e: CancellationException) { throw e } catch (_: Exception) { false }
-   return WidgetSnapshot(loggedIn, if (loggedIn) widgetEntries(TimetableStore.read(context)) else emptyList(), localMinute())
-  }
-  val initial = snapshot()
+  fun snapshot(raw: JSONObject) = widgetSnapshot(raw, TimetableStore.read(context), localMinute())
+  val raw = try { repository.read() }
+   catch (e: CancellationException) { throw e } catch (_: Exception) { JSONObject() }
+  val initial = snapshot(raw)
   TimetableWidgetClock.schedule(context)
   provideContent {
-   // Collect immutable snapshots while the Glance session is active.
-   // A separate boundary alarm refreshes inactive widgets without network access.
+   // Re-render immediately for local check changes; the clock updates independently.
+   // Boundary alarms and SyncWorker refresh widgets even when this session is inactive.
    val updates = remember {
-    flow<WidgetSnapshot> {
-     while (true) { emit(snapshot()); delay(10_000) }
-    }
+    repository.observe().catch { emit(JSONObject()) }.combine(flow {
+     while (true) { emit(Unit); delay(10_000) }
+    }) { state, _ -> snapshot(state) }
    }
    val state by updates.collectAsState(initial)
    Content(state)
@@ -59,63 +58,86 @@ class TodoWidget : GlanceAppWidget() {
 
  @Composable private fun Content(state: WidgetSnapshot) {
   val compact = LocalSize.current.width < 240.dp || LocalSize.current.height < 170.dp
-  val expanded = LocalSize.current.width >= 300.dp && LocalSize.current.height >= 260.dp
   val ink = ColorProvider(Color(0xFF292524))
   val muted = ColorProvider(Color(0xFF78716C))
   val accent = ColorProvider(Color(0xFF0F766E))
-  val current = state.entries.firstOrNull { state.minute in it.start until it.end }
-  val upcoming = upcomingEntries(state.entries, state.minute)
-  val chartSize = if (compact) 64.dp else if (expanded) 112.dp else 100.dp
+  val chartSize = if (compact) 64.dp else if (LocalSize.current.width >= 300.dp) 92.dp else 76.dp
   Column(GlanceModifier.fillMaxSize().background(Color(0xFFF5F5F4)).cornerRadius(20.dp).padding(if (compact) 8.dp else 12.dp)) {
    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text("오늘의 시간표", GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()),
-     style = TextStyle(fontSize = if (compact) 13.sp else 17.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 1)
+     style = TextStyle(fontSize = if (compact) 14.sp else 17.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 1)
     Box(GlanceModifier.size(32.dp).cornerRadius(9.dp).background(Color(0xFFE7E5E4)).clickable(actionRunCallback<RefreshAction>()), contentAlignment = Alignment.Center) {
-     Image(ImageProvider(R.drawable.ic_refresh), "시간표 새로고침", GlanceModifier.size(18.dp))
+     Image(ImageProvider(R.drawable.ic_refresh), "시간표 및 할 일 새로고침", GlanceModifier.size(18.dp))
     }
    }
-   Spacer(GlanceModifier.height(4.dp))
    if (!state.loggedIn) {
     Text("앱에서 로그인해 주세요.", GlanceModifier.fillMaxWidth().padding(top = 8.dp).clickable(actionStartActivity<MainActivity>()), style = TextStyle(fontSize = 13.sp, color = muted))
-   } else if (state.entries.isEmpty()) {
-    Row(GlanceModifier.fillMaxWidth().clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
-     Image(ImageProvider(renderWidgetDial(emptyList(), state.minute, !compact)), "비어 있는 24시간 시간표", GlanceModifier.size(chartSize))
-     Spacer(GlanceModifier.width(8.dp))
-     Text("등록된 일정이 없어요. 웹에서 시간표를 추가해 주세요.", GlanceModifier.defaultWeight(), style = TextStyle(fontSize = 12.sp, color = muted), maxLines = 3)
-    }
    } else {
-    Row(GlanceModifier.fillMaxWidth().clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
-     val dial = remember(state.entries, state.minute, compact) { renderWidgetDial(state.entries, state.minute, !compact) }
-     Image(ImageProvider(dial), "24시간 원형 그래프, 현재 시각 " + minuteLabel(state.minute), GlanceModifier.size(chartSize))
-     Spacer(GlanceModifier.width(if (compact) 6.dp else 10.dp))
-     Column(GlanceModifier.defaultWeight()) {
-      Text(if (current == null) "현재" else "진행 중", style = TextStyle(fontSize = 10.sp, color = accent, fontWeight = FontWeight.Bold), maxLines = 1)
-      Text(current?.title ?: "비어 있는 시간", style = TextStyle(fontSize = if (compact) 12.sp else 16.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = if (compact) 1 else 2)
-      if (current != null && !compact) Text(current.range, style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
-      if (!expanded) {
-       Spacer(GlanceModifier.height(if (compact) 2.dp else 8.dp))
-       val next = upcoming.firstOrNull()
-       if (next != null) {
-        Text((if (next.tomorrow) "내일 " else "다음 ") + minuteLabel(next.entry.start), style = TextStyle(fontSize = 10.sp, color = muted), maxLines = 1)
-        Text(next.entry.title, style = TextStyle(fontSize = if (compact) 12.sp else 14.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 1)
+    // A single collection uses all remaining widget height. The hero, every schedule,
+    // and every todo (including children) are reachable on even a small widget.
+    LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
+     item {
+      val current = state.entries.firstOrNull { state.minute in it.start until it.end }
+      Row(GlanceModifier.fillMaxWidth().padding(vertical = 4.dp).clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
+       val dial = remember(state.entries, state.minute, compact) { renderWidgetDial(state.entries, state.minute, !compact) }
+       Image(ImageProvider(dial), "24시간 원형 그래프, 현재 시각 " + minuteLabel(state.minute), GlanceModifier.size(chartSize))
+       Spacer(GlanceModifier.width(8.dp))
+       Column(GlanceModifier.defaultWeight()) {
+        Text(if (current == null) "현재" else "진행 중", style = TextStyle(fontSize = 10.sp, color = accent, fontWeight = FontWeight.Bold), maxLines = 1)
+        Text(current?.title ?: if (state.entries.isEmpty()) "등록된 일정이 없어요" else "비어 있는 시간", style = TextStyle(fontSize = if (compact) 12.sp else 15.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 2)
+        if (current != null) {
+         Text(current.range, style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
+         if (!compact) Text("종료까지 ${current.end - state.minute}분", style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
+        }
        }
-      } else {
-       Spacer(GlanceModifier.height(6.dp))
-       Text(if (current != null) "종료까지 ${current.end - state.minute}분" else "다음 일정을 확인하세요", style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 2)
       }
      }
-    }
-    if (expanded) {
-     Spacer(GlanceModifier.height(8.dp))
-     Text("예정된 일정", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = muted), maxLines = 1)
-     val limit = if (LocalSize.current.height >= 340.dp) 4 else 2
-     for (next in upcoming.take(limit)) {
-      Row(GlanceModifier.fillMaxWidth().height(28.dp).clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
-       Box(GlanceModifier.size(9.dp).cornerRadius(5.dp).background(Color(next.entry.colorInt))) {}
-       Spacer(GlanceModifier.width(8.dp))
+     val upcoming = remainingWidgetEntries(state.entries, state.minute)
+     item {
+      Text("예정된 일정", GlanceModifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = muted), maxLines = 1)
+     }
+     if (upcoming.isEmpty()) item {
+      Text("예정된 일정이 없어요.", GlanceModifier.fillMaxWidth().padding(vertical = 6.dp), style = TextStyle(fontSize = 12.sp, color = muted))
+     }
+     items(upcoming.size) { index ->
+      val next = upcoming[index]
+      Row(GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
+       Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(Color(next.entry.colorInt))) {}
+       Spacer(GlanceModifier.width(6.dp))
        Text((if (next.tomorrow) "내일 " else "") + minuteLabel(next.entry.start), style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
        Spacer(GlanceModifier.width(8.dp))
-       Text(next.entry.title, GlanceModifier.defaultWeight(), style = TextStyle(fontSize = 13.sp, color = ink, fontWeight = FontWeight.Bold), maxLines = 1)
+       Text(next.entry.title, GlanceModifier.defaultWeight(), style = TextStyle(fontSize = if (compact) 12.sp else 13.sp, color = ink, fontWeight = FontWeight.Normal), maxLines = 2)
+      }
+     }
+     item {
+      Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
+       Box(GlanceModifier.fillMaxWidth().height(1.dp).background(Color(0xFFE7E5E4))) {}
+       Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("오늘의 할 일", GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()), style = TextStyle(fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 1)
+        if (state.todoLoaded) {
+         Text("${state.doneCount}/${state.todoCount}", style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
+         Spacer(GlanceModifier.width(6.dp))
+         Box(GlanceModifier.size(32.dp).cornerRadius(8.dp).background(Color(0xFFE7E5E4)).clickable(actionRunCallback<ResetChecksAction>()), contentAlignment = Alignment.Center) {
+          Image(ImageProvider(R.drawable.ic_reset_checks), "전체 체크 해제", GlanceModifier.size(18.dp))
+         }
+        }
+       }
+      }
+     }
+     if (!state.todoLoaded || state.todoCount == 0) item {
+      Text(if (state.todoLoaded) "오늘의 할 일이 없어요." else "새로고침하여 할 일을 불러오세요.", GlanceModifier.fillMaxWidth().padding(vertical = 6.dp), style = TextStyle(fontSize = 12.sp, color = muted))
+     }
+     items(state.todos.size) { index ->
+      val row = state.todos[index]
+      if (row.section) {
+       Text(row.text, GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = muted), maxLines = 2)
+      } else {
+       Row(GlanceModifier.fillMaxWidth().clickable(actionRunCallback<CompleteAction>(actionParametersOf(ItemId to row.id, ParentId to row.parentId))).padding(start = if (row.parentId != 0L) 18.dp else 0.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(GlanceModifier.size(32.dp), contentAlignment = Alignment.Center) {
+         Image(ImageProvider(if (row.done) R.drawable.ic_checked else R.drawable.ic_unchecked), row.text + if (row.done) " · 완료 취소" else " · 완료하기", GlanceModifier.size(if (row.parentId == 0L) 20.dp else 18.dp))
+        }
+        Text(row.text, GlanceModifier.defaultWeight(), style = TextStyle(fontSize = if (compact || row.parentId != 0L) 12.sp else 14.sp, color = if (row.done) muted else ink), maxLines = 2)
+       }
       }
      }
     }
@@ -124,7 +146,19 @@ class TodoWidget : GlanceAppWidget() {
  }
 }
 
-internal data class WidgetSnapshot(val loggedIn: Boolean, val entries: List<WidgetEntry>, val minute: Int)
+internal data class WidgetTodoRow(val id: Long, val parentId: Long, val text: String, val done: Boolean, val section: Boolean)
+internal data class WidgetSnapshot(val loggedIn: Boolean, val entries: List<WidgetEntry>, val minute: Int, val todos: List<WidgetTodoRow>, val todoLoaded: Boolean) {
+ val todoCount get() = todos.count { !it.section && it.parentId == 0L }
+ val doneCount get() = todos.count { !it.section && it.parentId == 0L && it.done }
+}
+internal fun widgetSnapshot(raw: JSONObject, timetable: JSONArray, minute: Int): WidgetSnapshot {
+ val loggedIn = raw.optString("refreshToken").isNotEmpty()
+ val todos = if (!loggedIn) emptyList() else todoDisplayRows(raw).map { row ->
+  WidgetTodoRow(row.item.getLong("id"), row.parentId ?: 0L, row.item.optString("text"), row.item.optBoolean("isDone"), row.item.optString("type") == "section")
+ }
+ return WidgetSnapshot(loggedIn, if (loggedIn) widgetEntries(timetable) else emptyList(), minute, todos,
+  loggedIn && raw.optJSONObject("snapshot")?.optJSONArray("todayList") != null)
+}
 internal data class WidgetEntry(val title: String, val start: Int, val end: Int, val color: String) {
  val range get() = minuteLabel(start) + "–" + minuteLabel(end)
  val colorInt get() = runCatching { android.graphics.Color.parseColor(color) }.getOrDefault(0xFF64748B.toInt())
@@ -148,6 +182,12 @@ internal fun widgetEntries(entries: JSONArray): List<WidgetEntry> = (0 until ent
 internal fun upcomingEntries(entries: List<WidgetEntry>, minute: Int): List<UpcomingEntry> =
  entries.filter { it.start > minute }.map { UpcomingEntry(it, false) } +
  entries.filter { it.start <= minute }.map { UpcomingEntry(it, true) }
+
+/** All remaining entries today, or the first entry tomorrow when today's schedule is over. */
+internal fun remainingWidgetEntries(entries: List<WidgetEntry>, minute: Int): List<UpcomingEntry> {
+ val upcoming = upcomingEntries(entries, minute)
+ return upcoming.filterNot { it.tomorrow }.ifEmpty { upcoming.take(1) }
+}
 
 /** Bitmap is supported by RemoteViews/Glance and does not require a custom launcher view. */
 internal fun renderWidgetDial(entries: List<WidgetEntry>, minute: Int, showHours: Boolean): Bitmap {
@@ -192,5 +232,27 @@ class RefreshAction : ActionCallback {
  override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
   SyncWorker.enqueue(context)
   TodoWidget().updateAll(context)
+ }
+}
+
+val ItemId = ActionParameters.Key<Long>("itemId")
+val ParentId = ActionParameters.Key<Long>("parentId")
+private suspend fun performLocalCheck(context: Context, block: suspend () -> Unit) {
+ try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+  kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+   android.widget.Toast.makeText(context, e.message ?: "앱에서 할 일 목록을 확인해 주세요.", android.widget.Toast.LENGTH_SHORT).show()
+  }
+ }
+ TodoWidget().updateAll(context)
+}
+class CompleteAction : ActionCallback {
+ override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+  val id = parameters[ItemId] ?: return
+  performLocalCheck(context) { TodoRepository(context).toggle(id, parameters[ParentId] ?: 0L) }
+ }
+}
+class ResetChecksAction : ActionCallback {
+ override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+  performLocalCheck(context) { TodoRepository(context).resetChecks() }
  }
 }

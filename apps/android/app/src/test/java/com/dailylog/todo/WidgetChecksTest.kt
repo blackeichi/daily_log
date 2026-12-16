@@ -71,4 +71,25 @@ class WidgetChecksTest {
   TodoEdits.apply(root,2,1,"delete","","")
   assertEquals(0,root.getJSONObject(1).getJSONArray("children").length())
  }
+ @Test fun widgetRowToggleUpdatesOnlyLocalChecksAndSurvivesSnapshotRefresh() = runBlocking {
+  val context = RuntimeEnvironment.getApplication() as Context
+  context.getSharedPreferences("daily_log_local_checks_v1", 0).edit().clear().commit()
+  val initial = JSONObject("""{"email":"combined-widget","refreshToken":"yes","snapshot":{"revision":1,"todayList":[{"id":1,"text":"parent","isDone":false,"children":[{"id":2,"text":"child","isDone":false}]}]}}""")
+  val store = object : StateStore {
+   override fun read() = TodoState.copy(initial)
+   override fun write(state: JSONObject) = error("Widget check must not alter server state")
+  }
+  val repo = TodoRepository(store, LocalChecks(context)) { _,_,_,_ -> error("Widget check must not call API") }
+  val child = widgetSnapshot(repo.read(), org.json.JSONArray(), 540).todos.last()
+  assertFalse(child.done)
+  repo.toggle(child.id, child.parentId)
+  val refreshed = widgetSnapshot(repo.read(), org.json.JSONArray(), 541)
+  assertFalse(refreshed.todos.first().done)
+  assertTrue(refreshed.todos.last().done)
+  assertFalse(store.read().has("pending"))
+  assertFalse(initial.getJSONObject("snapshot").getJSONArray("todayList").getJSONObject(0).getJSONArray("children").getJSONObject(0).getBoolean("isDone"))
+  repo.toggle(child.id, child.parentId)
+  assertFalse(widgetSnapshot(repo.read(), org.json.JSONArray(), 542).todos.last().done)
+ }
+
 }
