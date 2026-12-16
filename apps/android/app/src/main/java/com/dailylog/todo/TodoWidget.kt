@@ -113,7 +113,7 @@ class TodoWidget : GlanceAppWidget() {
       Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
        Box(GlanceModifier.fillMaxWidth().height(1.dp).background(Color(0xFFE7E5E4))) {}
        Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("오늘의 할 일", GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()), style = TextStyle(fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 1)
+        Text("오늘의 할 일", GlanceModifier.defaultWeight(), style = TextStyle(fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 1)
         if (state.todoLoaded) {
          Text("${state.doneCount}/${state.todoCount}", style = TextStyle(fontSize = 11.sp, color = muted), maxLines = 1)
          Spacer(GlanceModifier.width(6.dp))
