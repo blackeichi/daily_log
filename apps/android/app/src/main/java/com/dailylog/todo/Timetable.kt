@@ -30,6 +30,8 @@ import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.glance.appwidget.updateAll
 
 /** Only timetable data is cached here. No credentials or personal tokens are stored. */
 object TimetableStore {
@@ -41,10 +43,12 @@ object TimetableStore {
   if (read(context).toString() == entries.toString()) return
   check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("entries", entries.toString()).commit())
   TimetableAlarms.reschedule(context)
+  TimetableWidgetClock.schedule(context)
  }
  fun clear(context: Context) {
   context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("entries", "[]").commit()
   TimetableAlarms.reschedule(context)
+  TimetableWidgetClock.schedule(context)
  }
 }
 
@@ -118,7 +122,12 @@ class TimetableAlarmReceiver : BroadcastReceiver() {
 }
 class TimetableBootReceiver : BroadcastReceiver() {
  override fun onReceive(context: Context, intent: Intent) {
-  if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED || intent.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED) TimetableAlarms.reschedule(context)
+  if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED || intent.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+   TimetableAlarms.reschedule(context)
+   TimetableWidgetClock.schedule(context)
+   val result = goAsync()
+   kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch { try { TodoWidget().updateAll(context.applicationContext) } finally { result.finish() } }
+  }
  }
 }
 
