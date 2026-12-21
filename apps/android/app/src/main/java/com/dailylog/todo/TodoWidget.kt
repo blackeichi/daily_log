@@ -38,7 +38,7 @@ class TodoWidget : GlanceAppWidget() {
  override val sizeMode = SizeMode.Exact
  override suspend fun provideGlance(context: Context, id: GlanceId) {
   val repository = TodoRepository(context)
-  fun snapshot(raw: JSONObject) = widgetSnapshot(raw, TimetableStore.read(context), localMinute())
+  fun snapshot(raw: JSONObject) = widgetSnapshot(raw, TimetableStore.plan(context), Calendar.getInstance())
   val raw = try { repository.read() }
    catch (e: CancellationException) { throw e } catch (_: Exception) { JSONObject() }
   val initial = snapshot(raw)
@@ -64,7 +64,7 @@ class TodoWidget : GlanceAppWidget() {
   val chartSize = if (compact) 64.dp else if (LocalSize.current.width >= 300.dp) 92.dp else 76.dp
   Column(GlanceModifier.fillMaxSize().background(Color(0xFFF5F5F4)).cornerRadius(20.dp).padding(if (compact) 8.dp else 12.dp)) {
    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text("오늘의 시간표", GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()),
+    Text(if (state.loggedIn) "시간표 · " + state.dayLabel else "오늘의 시간표", GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()),
      style = TextStyle(fontSize = if (compact) 14.sp else 17.sp, fontWeight = FontWeight.Bold, color = ink), maxLines = 1)
     Box(GlanceModifier.size(32.dp).cornerRadius(9.dp).background(Color(0xFFE7E5E4)).clickable(actionRunCallback<RefreshAction>()), contentAlignment = Alignment.Center) {
      Image(ImageProvider(R.drawable.ic_refresh), "시간표 및 할 일 새로고침", GlanceModifier.size(18.dp))
@@ -92,7 +92,7 @@ class TodoWidget : GlanceAppWidget() {
        }
       }
      }
-     val upcoming = remainingWidgetEntries(state.entries, state.minute)
+     val upcoming = remainingWidgetEntries(state.entries, state.minute, state.tomorrowEntries)
      item {
       Text("예정된 일정", GlanceModifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = muted), maxLines = 1)
      }
@@ -147,7 +147,7 @@ class TodoWidget : GlanceAppWidget() {
 }
 
 internal data class WidgetTodoRow(val id: Long, val parentId: Long, val text: String, val done: Boolean, val section: Boolean)
-internal data class WidgetSnapshot(val loggedIn: Boolean, val entries: List<WidgetEntry>, val minute: Int, val todos: List<WidgetTodoRow>, val todoLoaded: Boolean) {
+internal data class WidgetSnapshot(val loggedIn: Boolean, val entries: List<WidgetEntry>, val minute: Int, val todos: List<WidgetTodoRow>, val todoLoaded: Boolean, val dayLabel: String = "", val tomorrowEntries: List<WidgetEntry> = entries) {
  val todoCount get() = todos.count { !it.section && it.parentId == 0L }
  val doneCount get() = todos.count { !it.section && it.parentId == 0L && it.done }
 }
@@ -158,6 +158,11 @@ internal fun widgetSnapshot(raw: JSONObject, timetable: JSONArray, minute: Int):
  }
  return WidgetSnapshot(loggedIn, if (loggedIn) widgetEntries(timetable) else emptyList(), minute, todos,
   loggedIn && raw.optJSONObject("snapshot")?.optJSONArray("todayList") != null)
+}
+internal fun widgetSnapshot(raw: JSONObject, plan: TimetablePlan, date: Calendar): WidgetSnapshot {
+ val snapshot = widgetSnapshot(raw, plan.entries(date), localMinute(date))
+ return snapshot.copy(dayLabel = plan.type(date).label,
+  tomorrowEntries = if (snapshot.loggedIn) widgetEntries(plan.entries(tomorrow(date))) else emptyList())
 }
 internal data class WidgetEntry(val title: String, val start: Int, val end: Int, val color: String) {
  val range get() = minuteLabel(start) + "–" + minuteLabel(end)
@@ -184,9 +189,9 @@ internal fun upcomingEntries(entries: List<WidgetEntry>, minute: Int): List<Upco
  entries.filter { it.start <= minute }.map { UpcomingEntry(it, true) }
 
 /** All remaining entries today, or the first entry tomorrow when today's schedule is over. */
-internal fun remainingWidgetEntries(entries: List<WidgetEntry>, minute: Int): List<UpcomingEntry> {
- val upcoming = upcomingEntries(entries, minute)
- return upcoming.filterNot { it.tomorrow }.ifEmpty { upcoming.take(1) }
+internal fun remainingWidgetEntries(entries: List<WidgetEntry>, minute: Int, tomorrowEntries: List<WidgetEntry> = entries): List<UpcomingEntry> {
+ val remaining = entries.filter { it.start > minute }.map { UpcomingEntry(it, false) }
+ return remaining.ifEmpty { tomorrowEntries.firstOrNull()?.let { listOf(UpcomingEntry(it, true)) } ?: emptyList() }
 }
 
 /** Bitmap is supported by RemoteViews/Glance and does not require a custom launcher view. */

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/prisma.service';
+import { HolidayCalendar, isDateKey } from './holiday-calendar';
 
 type Entry = {
   id: string;
@@ -23,7 +24,7 @@ function minute(value: string) {
   const [h, m] = value.split(':').map(Number);
   return h * 60 + m;
 }
-function validate(entries: unknown): Entry[] {
+export function validate(entries: unknown): Entry[] {
   if (!Array.isArray(entries) || entries.length > 48) {
     throw new BadRequestException('시간표는 최대 48개 항목까지 등록할 수 있습니다.');
   }
@@ -52,25 +53,43 @@ function validate(entries: unknown): Entry[] {
   return normalized;
 }
 
+export function validateHolidayOverrides(input: unknown): string[] {
+  if (!Array.isArray(input) || input.length > 366 || !input.every(isDateKey)) {
+    throw new BadRequestException('직접 지정할 휴일은 유효한 날짜로 최대 366개까지 등록할 수 있습니다.');
+  }
+  return [...new Set(input)].sort();
+}
+
 @Injectable()
 export class TimetableService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly calendar: HolidayCalendar) {}
 
   async get(userId: number) {
     const data = await this.prisma.timetable.findUnique({ where: { userId } });
-    return data ? { entries: data.entries, revision: data.revision, updatedAt: data.updatedAt } :
-      { entries: [], revision: 0, updatedAt: null };
+    return {
+      entries: data?.entries ?? [],
+      holidayEntries: data?.holidayEntries ?? [],
+      holidayOverrides: data?.holidayOverrides ?? [],
+      revision: data?.revision ?? 0,
+      updatedAt: data?.updatedAt ?? null,
+      ...await this.calendar.get(),
+    };
   }
 
-  async save(userId: number, input: unknown, expectedRevision: unknown) {
+  async save(userId: number, input: unknown, expectedRevision: unknown, holidayInput?: unknown, overridesInput?: unknown) {
     const entries = validate(input);
+    // Older web clients omit these fields; never erase their user's holiday plan.
+    const holidayFields = {
+      ...(holidayInput === undefined ? {} : { holidayEntries: validate(holidayInput) as unknown as Prisma.InputJsonValue }),
+      ...(overridesInput === undefined ? {} : { holidayOverrides: validateHolidayOverrides(overridesInput) as unknown as Prisma.InputJsonValue }),
+    };
     if (!Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 0)
       throw new BadRequestException('시간표 버전이 올바르지 않습니다.');
     const revision = expectedRevision as number;
     if (revision === 0) {
       try {
-        const created = await this.prisma.timetable.create({ data: { userId, entries: entries as unknown as Prisma.InputJsonValue } });
-        return { entries: created.entries, revision: created.revision, updatedAt: created.updatedAt };
+        await this.prisma.timetable.create({ data: { userId, entries: entries as unknown as Prisma.InputJsonValue, ...holidayFields } });
+        return this.get(userId);
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
           throw new ConflictException('시간표가 다른 기기에서 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
@@ -79,7 +98,7 @@ export class TimetableService {
     }
     const updated = await this.prisma.timetable.updateMany({
       where: { userId, revision },
-      data: { entries: entries as unknown as Prisma.InputJsonValue, revision: { increment: 1 } },
+      data: { entries: entries as unknown as Prisma.InputJsonValue, ...holidayFields, revision: { increment: 1 } },
     });
     if (updated.count !== 1)
       throw new ConflictException('시간표가 다른 기기에서 변경되었습니다. 새로고침 후 다시 시도해 주세요.');

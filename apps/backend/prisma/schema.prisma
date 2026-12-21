@@ -169,6 +169,8 @@ model Timetable {
   userId    Int      @unique
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   entries   Json     @default("[]")
+  holidayEntries Json @default("[]")
+  holidayOverrides Json @default("[]")
   revision  Int      @default(1)
   updatedAt DateTime @updatedAt
 }

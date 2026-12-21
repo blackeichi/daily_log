@@ -44,7 +44,7 @@ class MainActivity : TaskActivity() {
   super.onResume(); SyncWorker.enqueue(this)
   poll = scope.launch {
    while (isActive) {
-    try { val state = repo.read(); val timetable = if (state.optString("refreshToken").isNotEmpty()) TimetableStore.read(this@MainActivity).toString() + (System.currentTimeMillis() / 60_000) else ""; if (state.toString() != rendered || timetable != timetableRendered) { rendered = state.toString(); timetableRendered = timetable; render(state) } }
+    try { val state = repo.read(); val timetable = if (state.optString("refreshToken").isNotEmpty()) TimetableStore.plan(this@MainActivity).toString() + (System.currentTimeMillis() / 60_000) else ""; if (state.toString() != rendered || timetable != timetableRendered) { rendered = state.toString(); timetableRendered = timetable; render(state) } }
     catch (e: Exception) { if (e is CancellationException) throw e; Toast.makeText(this@MainActivity, "저장소를 열 수 없습니다. 앱 설정에서 데이터를 초기화한 뒤 로그인해 주세요.", Toast.LENGTH_LONG).show(); break }
     delay(1000)
    }
