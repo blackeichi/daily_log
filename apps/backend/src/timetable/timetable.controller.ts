@@ -16,12 +16,14 @@ export class TimetableController {
   @Put()
   save(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { entries: unknown; expectedRevision: unknown },
+    @Body() body: { entries: unknown; expectedRevision: unknown; holidayEntries?: unknown; holidayOverrides?: unknown },
   ) {
     return this.timetableService.save(
       req.user.sub,
       body?.entries,
       body?.expectedRevision,
+      body?.holidayEntries,
+      body?.holidayOverrides,
     );
   }
 }

@@ -36,17 +36,25 @@ import androidx.glance.appwidget.updateAll
 /** Only timetable data is cached here. No credentials or personal tokens are stored. */
 object TimetableStore {
  private const val PREFS = "daily_log_timetable_v1"
- fun read(context: Context): JSONArray = runCatching {
-  JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("entries", "[]") ?: "[]")
- }.getOrDefault(JSONArray())
- fun save(context: Context, entries: JSONArray) {
-  if (read(context).toString() == entries.toString()) return
-  check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("entries", entries.toString()).commit())
+ private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+ internal fun plan(context: Context): TimetablePlan = runCatching {
+  val saved = prefs(context).getString("plan", null)
+  if (saved != null) TimetablePlan.fromJson(JSONObject(saved))
+  else TimetablePlan(weekday = JSONArray(prefs(context).getString("entries", "[]") ?: "[]"))
+ }.getOrDefault(TimetablePlan())
+ fun read(context: Context): JSONArray = plan(context).entries(Calendar.getInstance())
+ fun save(context: Context, result: JSONObject) {
+  val fields = listOf("entries", "holidayEntries", "holidayOverrides", "holidayDates", "holidayYears")
+  check(fields.all { result.optJSONArray(it) != null }) { "휴일 시간표를 지원하는 서버로 업데이트해 주세요." }
+  val snapshot = JSONObject()
+  fields.forEach { snapshot.put(it, result.getJSONArray(it)) }
+  if (prefs(context).getString("plan", null) == snapshot.toString()) return
+  check(prefs(context).edit().putString("plan", snapshot.toString()).remove("entries").commit())
   TimetableAlarms.reschedule(context)
   TimetableWidgetClock.schedule(context)
  }
  fun clear(context: Context) {
-  context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("entries", "[]").commit()
+  prefs(context).edit().remove("plan").remove("entries").commit()
   TimetableAlarms.reschedule(context)
   TimetableWidgetClock.schedule(context)
  }
@@ -61,8 +69,10 @@ object TimetableAlarms {
  const val CHANNEL = "daily_timetable"
  private const val ACTION = "com.dailylog.todo.TIMETABLE_START"
  private fun alarmId(id: String) = id.hashCode() and 0x7fffffff
- private fun pending(context: Context, id: String, title: String, flags: Int): PendingIntent? {
-  val intent = Intent(context, TimetableAlarmReceiver::class.java).setAction(ACTION).setData(Uri.parse("dailylog://timetable/" + Uri.encode(id))).putExtra("id", id).putExtra("title", title)
+ private fun pending(context: Context, id: String, flags: Int, date: String? = null, start: String? = null): PendingIntent? {
+  val intent = Intent(context, TimetableAlarmReceiver::class.java).setAction(ACTION)
+   .setData(Uri.parse("dailylog://timetable/" + Uri.encode(id))).putExtra("id", id)
+   .putExtra("date", date).putExtra("start", start)
   return PendingIntent.getBroadcast(context, alarmId(id), intent, flags or PendingIntent.FLAG_IMMUTABLE)
  }
  fun channel(context: Context) {
@@ -75,26 +85,27 @@ object TimetableAlarms {
   // Cancel all previously registered IDs, including removed/disabled entries.
   val prefs = context.getSharedPreferences("daily_log_timetable_v1", Context.MODE_PRIVATE)
   val oldIds = prefs.getStringSet("alarm_ids", emptySet())?.toSet() ?: emptySet()
-  for (id in oldIds) if (firedId == null || id == firedId) pending(context, id, "", PendingIntent.FLAG_NO_CREATE)?.let { alarm.cancel(it); it.cancel() }
-  val entries = TimetableStore.read(context)
+  for (id in oldIds) if (firedId == null || id == firedId) pending(context, id, PendingIntent.FLAG_NO_CREATE)?.let { alarm.cancel(it); it.cancel() }
+  val plan = TimetableStore.plan(context)
+  val now = Calendar.getInstance()
   val ids = mutableSetOf<String>()
-  for (i in 0 until entries.length()) {
-   val e = entries.optJSONObject(i) ?: continue
-   if (!e.optBoolean("notify")) continue
-   val id = e.optString("id"); val start = e.optString("start"); val title = e.optString("title")
-   if (id.isEmpty() || !Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(start)) continue
-   ids.add(id)
-   if (firedId != null && id != firedId) continue
-   val (hour, minute) = start.split(":").map { it.toInt() }
-   val target = Calendar.getInstance().apply {
-    set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+  for (type in TimetableDay.entries) {
+   val entries = plan.entries(type)
+   for (i in 0 until entries.length()) {
+    val e = entries.optJSONObject(i) ?: continue
+    if (!e.optBoolean("notify")) continue
+    val entryId = e.optString("id"); val start = e.optString("start")
+    if (entryId.isEmpty() || (parseWidgetMinute(start) ?: 1440) >= 1440) continue
+    val id = type.key + ":" + entryId
+    ids.add(id)
+    if (firedId != null && id != firedId) continue
+    val target = nextTimetableAlarm(plan, type, start, now) ?: continue
+    val pi = pending(context, id, PendingIntent.FLAG_UPDATE_CURRENT, dateKey(target), start) ?: continue
+    try {
+     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
+     else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
+    } catch (_: SecurityException) { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi) }
    }
-   val pi = pending(context, id, title, PendingIntent.FLAG_UPDATE_CURRENT) ?: continue
-   try {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
-    else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi)
-   } catch (_: SecurityException) { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pi) }
   }
   prefs.edit().putStringSet("alarm_ids", ids).apply()
  }
@@ -104,8 +115,8 @@ class TimetableAlarmReceiver : BroadcastReceiver() {
  override fun onReceive(context: Context, intent: Intent) {
   if (intent.action != "com.dailylog.todo.TIMETABLE_START") return
   val id = intent.getStringExtra("id") ?: return
-  val entries = TimetableStore.read(context)
-  val entry = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }.firstOrNull { it.optString("id") == id && it.optBoolean("notify") }
+  val plan = TimetableStore.plan(context)
+  val entry = matchingTimetableAlarm(plan, id, intent.getStringExtra("date"), intent.getStringExtra("start"), Calendar.getInstance())
   if (entry != null) {
    TimetableAlarms.channel(context)
    val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -117,7 +128,7 @@ class TimetableAlarmReceiver : BroadcastReceiver() {
    if (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     context.getSystemService(NotificationManager::class.java).notify(id.hashCode(), notification)
   }
-  TimetableAlarms.reschedule(context, id)
+  TimetableAlarms.reschedule(context, if (id.contains(":")) id else null)
  }
 }
 class TimetableBootReceiver : BroadcastReceiver() {
@@ -167,10 +178,12 @@ class TimetableDial(context: Context, private val entries: JSONArray) : View(con
 }
 
 fun renderTimetable(activity: MainActivity, root: LinearLayout, dp: (Int) -> Int) {
- val entries = TimetableStore.read(activity)
+ val date = Calendar.getInstance()
+ val plan = TimetableStore.plan(activity)
+ val entries = plan.entries(date)
  val heading = TextView(activity).apply { text = "나의 하루 시간표"; textSize = 25f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#292524")) }
  root.addView(heading)
- val subtitle = TextView(activity).apply { text = "매일 반복되는 일정 · 시작 시간에 알림"; textSize = 13f; setTextColor(Color.GRAY); setPadding(0,dp(5),0,dp(12)) }
+ val subtitle = TextView(activity).apply { text = "오늘은 " + plan.type(date).label + " · 시작 시간에 알림" + if (plan.calendarKnown(date)) "" else "\n공휴일 자료가 없거나 아직 동기화되지 않았어요."; textSize = 13f; setTextColor(Color.GRAY); setPadding(0,dp(5),0,dp(12)) }
  root.addView(subtitle)
  val chart = TimetableDial(activity, entries).apply { contentDescription = "24시간 원형 시간표" }
  root.addView(chart, LinearLayout.LayoutParams(-1, dp(320)).apply { gravity = Gravity.CENTER_HORIZONTAL })

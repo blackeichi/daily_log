@@ -158,8 +158,7 @@ class TodoRepository internal constructor(
   val state = store.read()
   if (state.optString("refreshToken").isEmpty()) { TimetableStore.clear(context); return@withLock }
   val result = authenticated(state, "/timetable")
-  val entries = result.optJSONArray("entries") ?: throw IOException("시간표 응답이 올바르지 않습니다.")
-  TimetableStore.save(context, entries)
+  TimetableStore.save(context, result)
  } }
  suspend fun logout() = withContext(Dispatchers.IO) { mutex.withLock {
   val state = store.read(); require(!state.has("pending")) { "대기 중인 변경을 처리한 후 로그아웃해 주세요." }

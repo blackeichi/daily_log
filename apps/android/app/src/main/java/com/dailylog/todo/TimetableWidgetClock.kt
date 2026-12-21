@@ -22,13 +22,21 @@ object TimetableWidgetClock {
   val intent = Intent(context, TimetableWidgetClockReceiver::class.java).setAction(ACTION)
   val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   val widgets = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, TodoWidgetReceiver::class.java))
-  val target = nextWidgetBoundary(widgetEntries(TimetableStore.read(context)), Calendar.getInstance())
-  if (widgets.isEmpty() || target == null) { alarm.cancel(pending); return }
+  val target = nextPlanWidgetBoundary(TimetableStore.plan(context), Calendar.getInstance())
+  if (widgets.isEmpty()) { alarm.cancel(pending); return }
   try {
    if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending)
    else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending)
   } catch (_: SecurityException) { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pending) }
  }
+}
+
+/** Always include midnight, even if today's holiday plan is empty. */
+internal fun nextPlanWidgetBoundary(plan: TimetablePlan, now: Calendar): Long {
+ val midnight = tomorrow(now).apply {
+  set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+ }.timeInMillis
+ return minOf(midnight, nextWidgetBoundary(widgetEntries(plan.entries(now)), now) ?: midnight)
 }
 
 internal fun nextWidgetBoundary(entries: List<WidgetEntry>, now: Calendar): Long? {
